@@ -178,11 +178,9 @@ Untuk menghentikan development server, tekan `Ctrl+C` pada terminal yang menjala
 ### 1. Clone repository
 
 ```bash
-git clone https://github.com/USERNAME/flowcore-enterprise-workflow-management.git
+git clone https://github.com/adiprabujayanegara01/flowcore-enterprise-workflow-management.git
 cd flowcore-enterprise-workflow-management
 ```
-
-Ganti `USERNAME` dengan username GitHub pemilik repository.
 
 ### 2. Siapkan environment
 
@@ -520,10 +518,6 @@ Kontribusi, masukan, dan laporan bug sangat dipersilakan.
 5. Ajukan Pull Request disertai ringkasan perubahan dan hasil pengujian.
 
 Jangan sertakan secret, data pribadi, dump database, atau dokumen privat dalam issue maupun pull request.
-
-## Lisensi
-
-Belum ada file lisensi pada paket sumber. Tambahkan file `LICENSE` dan tentukan lisensi sebelum mengizinkan penggunaan, modifikasi, atau distribusi ulang oleh pihak lain. Tanpa lisensi, hak cipta tetap melekat pada pemilik kode dan publikasi repository tidak otomatis menjadikannya open source.
 
 ---
 
