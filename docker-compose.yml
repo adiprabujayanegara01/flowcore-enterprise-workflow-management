@@ -1,0 +1,38 @@
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: flowcore
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: flowcore
+    ports:
+      - "127.0.0.1:5433:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U flowcore -d flowcore"]
+      interval: 5s
+      timeout: 5s
+      retries: 15
+  app:
+    profiles: ["app"]
+    build: .
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      NODE_ENV: production
+      DATABASE_URL: postgresql://flowcore:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@db:5432/flowcore?schema=public
+      AUTH_SECRET: ${AUTH_SECRET:?Set AUTH_SECRET in .env}
+      AUDIT_HASH_SECRET: ${AUDIT_HASH_SECRET:?Set AUDIT_HASH_SECRET in .env}
+      CRON_SECRET: ${CRON_SECRET:?Set CRON_SECRET in .env}
+      FC_PRIVATE_STORAGE_DIR: /var/lib/flowcore/private
+    ports:
+      - "3000:3000"
+    volumes:
+      - privatefiles:/var/lib/flowcore/private
+volumes:
+  pgdata:
+  privatefiles:

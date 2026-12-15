@@ -1,0 +1,36 @@
+name: FlowCore CI
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+    branches: [main, master]
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: flowcore
+          POSTGRES_PASSWORD: flowcore
+          POSTGRES_DB: flowcore
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U flowcore -d flowcore"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    env:
+      DATABASE_URL: postgresql://flowcore:flowcore@localhost:5432/flowcore?schema=public
+      AUTH_SECRET: ci-only-secret-value-minimum-thirty-two-characters
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - run: npm install --no-audit --no-fund
+      - run: npm run db:validate
+      - run: npx prisma generate
+      - run: npx prisma db push
+      - run: npm run typecheck
+      - run: npm run build

@@ -1,0 +1,52 @@
+FLOWCORE ENTERPRISE - INSTALASI WINDOWS
+======================================
+
+YANG PERLU DIINSTALL SEKALI SAJA
+1. Node.js LTS: https://nodejs.org/
+2. Docker Desktop: https://www.docker.com/products/docker-desktop/
+
+LANGKAH INSTALASI
+1. Extract seluruh ZIP ke folder biasa, misalnya C:\FlowCore.
+2. Buka Docker Desktop dan tunggu sampai statusnya Running.
+3. Klik dua kali install.bat.
+4. Tunggu proses npm install, PostgreSQL, Prisma, dan seed data selesai.
+5. Buka http://localhost:3000 di browser.
+6. Jendela installer yang menjalankan server harus tetap terbuka.
+
+UNTUK PEMAKAIAN BERIKUTNYA
+- Buka Docker Desktop.
+- Klik dua kali start.bat.
+- Buka http://localhost:3000.
+- Untuk menghentikan database, jalankan stop.bat. Tutup server development dengan Ctrl+C.
+
+KONFIGURASI PORT
+FlowCore menggunakan port 5433 pada komputer Windows untuk PostgreSQL.
+Port internal PostgreSQL di dalam Docker tetap 5432. Ini menghindari konflik
+jika komputer sudah memiliki PostgreSQL yang memakai port 5432.
+Aplikasi Next.js menggunakan port 3000.
+
+CATATAN
+- Installer membuat .env dan secret acak secara otomatis jika .env belum ada.
+- Jangan membagikan file .env kepada orang lain.
+- Data database tersimpan pada Docker volume bernama pgdata.
+- Pastikan koneksi internet tersedia saat npm install pertama kali.
+- Jika install gagal, baca error yang muncul; jangan hapus Docker volume pgdata
+  karena volume tersebut menyimpan data database.
+- Akun demo hanya untuk development. Ganti kredensial sebelum penggunaan nyata.
+
+
+PERBAIKAN ERROR P1000 (DATABASE AUTHENTICATION FAILED)
+1. Tutup installer atau terminal FlowCore yang sedang berjalan.
+2. Pastikan Docker Desktop aktif.
+3. Jalankan repair-database.bat.
+4. Baca peringatan dengan teliti. Skrip ini menghapus volume DATABASE PostgreSQL FlowCore
+   yang terpasang pada project ini, sehingga data database di volume tersebut akan hilang.
+   File .env dan dokumen privat tidak dihapus.
+5. Ketik RESET jika Anda memang ingin menginisialisasi database demo dari awal.
+6. Setelah selesai, jalankan start.bat.
+
+Jangan jalankan repair-database.bat jika database sudah berisi data penting tanpa
+membuat backup terlebih dahulu. Jika masih gagal, kirim seluruh output error.
+
+
+Perbaikan konfigurasi secret: installer dan repair-database.bat kini menjalankan ensure-env-secrets.ps1 untuk membuat AUTH_SECRET, AUDIT_HASH_SECRET, dan CRON_SECRET secara acak jika variabel tersebut belum ada atau masih berupa placeholder. Nilai .env yang sudah terisi tetap dipertahankan.

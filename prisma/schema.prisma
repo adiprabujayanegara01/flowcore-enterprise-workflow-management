@@ -1,0 +1,372 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum RequestStatus {
+  DRAFT
+  SUBMITTED
+  UNDER_REVIEW
+  PENDING_APPROVAL
+  REVISION_REQUIRED
+  APPROVED
+  REJECTED
+  CANCELLED
+  COMPLETED
+}
+
+enum ApprovalDecision {
+  PENDING
+  APPROVED
+  REJECTED
+  REVISION_REQUESTED
+  SKIPPED
+}
+
+enum StepType {
+  INITIAL_SUBMISSION
+  DOCUMENT_VERIFICATION
+  FIRST_APPROVAL
+  SECOND_APPROVAL
+  FINAL_APPROVAL
+  REVISION
+  REJECTION
+  COMPLETION
+}
+
+enum Priority {
+  LOW
+  NORMAL
+  HIGH
+  URGENT
+}
+
+model User {
+  id             String   @id @default(uuid()) @db.Uuid
+  email          String   @unique
+  name           String
+  passwordHash   String
+  isActive       Boolean  @default(true)
+  failedLogins   Int      @default(0)
+  lockedUntil    DateTime?
+  resetTokenHash String?
+  resetExpiresAt DateTime?
+  managerId      String?  @db.Uuid
+  manager        User?    @relation("Hierarchy", fields: [managerId], references: [id])
+  subordinates   User[]   @relation("Hierarchy")
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+  deletedAt      DateTime?
+
+  roles          UserRole[]
+  memberships    DepartmentMember[]
+  requests       Request[]          @relation("Requester")
+  approvals      RequestApproval[]
+  comments       RequestComment[]
+  notifications  Notification[]
+  activityLogs   ActivityLog[]
+  sessions       UserSession[]
+
+  @@index([managerId])
+}
+
+model Role {
+  id          String   @id @default(uuid()) @db.Uuid
+  code        String   @unique
+  name        String
+  isSystem    Boolean  @default(false)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  permissions RolePermission[]
+  users       UserRole[]
+}
+
+model Permission {
+  id        String   @id @default(uuid()) @db.Uuid
+  code      String   @unique // e.g. "request:approve"
+  name      String
+  createdAt DateTime @default(now())
+  roles     RolePermission[]
+}
+
+model RolePermission {
+  roleId       String @db.Uuid
+  permissionId String @db.Uuid
+  role         Role       @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  permission   Permission @relation(fields: [permissionId], references: [id], onDelete: Cascade)
+  @@id([roleId, permissionId])
+}
+
+model UserRole {
+  userId String @db.Uuid
+  roleId String @db.Uuid
+  user   User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role   Role @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  @@id([userId, roleId])
+}
+
+model Department {
+  id        String   @id @default(uuid()) @db.Uuid
+  code      String   @unique
+  name      String
+  parentId  String?  @db.Uuid
+  parent    Department?  @relation("DeptTree", fields: [parentId], references: [id])
+  children  Department[] @relation("DeptTree")
+  managerId String?  @db.Uuid
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  members   DepartmentMember[]
+  workflows Workflow[]
+  requests  Request[]
+}
+
+model DepartmentMember {
+  departmentId String @db.Uuid
+  userId       String @db.Uuid
+  department   Department @relation(fields: [departmentId], references: [id], onDelete: Cascade)
+  user         User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  @@id([departmentId, userId])
+}
+
+model Workflow {
+  id           String   @id @default(uuid()) @db.Uuid
+  code         String   @unique
+  name         String
+  description  String?
+  category     String
+  departmentId String?  @db.Uuid
+  department   Department? @relation(fields: [departmentId], references: [id])
+  isActive     Boolean  @default(true)
+  createdById  String   @db.Uuid
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+  versions     WorkflowVersion[]
+}
+
+// Published versions are immutable; requests pin to one version.
+model WorkflowVersion {
+  id          String   @id @default(uuid()) @db.Uuid
+  workflowId  String   @db.Uuid
+  version     Int
+  isPublished Boolean  @default(false)
+  formSchema  Json     // dynamic form definition
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  workflow    Workflow @relation(fields: [workflowId], references: [id], onDelete: Cascade)
+  steps       WorkflowStep[]
+  requests    Request[]
+  @@unique([workflowId, version])
+}
+
+model WorkflowStep {
+  id               String   @id @default(uuid()) @db.Uuid
+  versionId        String   @db.Uuid
+  order            Int
+  type             StepType
+  name             String
+  approverRoleCode String?
+  approverUserId   String?  @db.Uuid
+  isRequired       Boolean  @default(true)
+  minApprovals     Int      @default(1)
+  deadlineHours    Int?
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+  version          WorkflowVersion @relation(fields: [versionId], references: [id], onDelete: Cascade)
+  conditions       WorkflowCondition[]
+  approvals        RequestApproval[]
+  @@unique([versionId, order])
+}
+
+model WorkflowCondition {
+  id        String @id @default(uuid()) @db.Uuid
+  stepId    String @db.Uuid
+  field     String
+  operator  String // eq, gt, lt, in ...
+  value     Json
+  action    String // SKIP | ROUTE
+  targetOrder Int? // required when action is ROUTE
+  priority   Int    @default(100)
+  step      WorkflowStep @relation(fields: [stepId], references: [id], onDelete: Cascade)
+  @@index([stepId, priority])
+}
+
+model Request {
+  id            String   @id @default(uuid()) @db.Uuid
+  number        String   @unique // FC-2026-00001
+  title         String
+  category      String
+  description   String?
+  priority      Priority @default(NORMAL)
+  status        RequestStatus @default(DRAFT)
+  requesterId   String   @db.Uuid
+  departmentId  String   @db.Uuid
+  versionId     String   @db.Uuid
+  currentStepOrder Int?
+  approvalRound Int @default(1)
+  submittedAt   DateTime?
+  completedAt   DateTime?
+  rowVersion    Int      @default(0) // optimistic concurrency
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+  requester     User @relation("Requester", fields: [requesterId], references: [id])
+  department    Department @relation(fields: [departmentId], references: [id])
+  version       WorkflowVersion @relation(fields: [versionId], references: [id])
+  fields        RequestField[]
+  approvals     RequestApproval[]
+  comments      RequestComment[]
+  attachments   RequestAttachment[]
+  @@index([status])
+  @@index([requesterId])
+  @@index([departmentId, status])
+}
+
+model RequestField {
+  id        String @id @default(uuid()) @db.Uuid
+  requestId String @db.Uuid
+  key       String
+  value     Json
+  request   Request @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  @@unique([requestId, key])
+}
+
+model RequestApproval {
+  id         String   @id @default(uuid()) @db.Uuid
+  requestId  String   @db.Uuid
+  stepId     String   @db.Uuid
+  approverId String?  @db.Uuid
+  round      Int      @default(1)
+  decision   ApprovalDecision @default(PENDING)
+  note       String?
+  dueAt      DateTime?
+  decidedAt  DateTime?
+  createdAt  DateTime @default(now())
+  request    Request      @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  step       WorkflowStep @relation(fields: [stepId], references: [id])
+  approver   User?        @relation(fields: [approverId], references: [id])
+  escalations SlaEscalation[]
+  @@index([approverId, decision])
+  @@index([requestId, round])
+}
+
+model RequestComment {
+  id        String   @id @default(uuid()) @db.Uuid
+  requestId String   @db.Uuid
+  authorId  String   @db.Uuid
+  body      String
+  createdAt DateTime @default(now())
+  request   Request  @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  author    User     @relation(fields: [authorId], references: [id])
+}
+
+model RequestAttachment {
+  id         String   @id @default(uuid()) @db.Uuid
+  requestId  String   @db.Uuid
+  category   String?
+  originalName String
+  storageKey String   @unique // random name, private storage
+  mimeType   String
+  sizeBytes  Int
+  uploadedById String @db.Uuid
+  createdAt  DateTime @default(now())
+  deletedAt  DateTime?
+  request    Request  @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  versions   DocumentVersion[]
+}
+
+model DocumentVersion {
+  id           String   @id @default(uuid()) @db.Uuid
+  attachmentId String   @db.Uuid
+  version      Int
+  storageKey   String   @unique
+  sha256       String
+  sizeBytes    Int
+  uploadedById String   @db.Uuid
+  createdAt    DateTime @default(now())
+  attachment   RequestAttachment @relation(fields: [attachmentId], references: [id], onDelete: Cascade)
+  @@unique([attachmentId, version])
+}
+
+model Notification {
+  id        String   @id @default(uuid()) @db.Uuid
+  userId    String   @db.Uuid
+  type      String
+  title     String
+  body      String?
+  link      String?
+  readAt    DateTime?
+  createdAt DateTime @default(now())
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  @@index([userId, readAt])
+}
+
+// Append-only at application level: no update/delete code paths.
+model ActivityLog {
+  id         String   @id @default(uuid()) @db.Uuid
+  userId     String?  @db.Uuid
+  action     String
+  entityType String
+  entityId   String?
+  ipAddress  String?
+  metadata   Json?
+  integrityHash String?
+  createdAt  DateTime @default(now())
+  user       User?    @relation(fields: [userId], references: [id])
+  @@index([entityType, entityId])
+  @@index([userId, createdAt])
+}
+
+model SystemSetting {
+  id        String   @id @default(uuid()) @db.Uuid
+  key       String   @unique
+  value     Json
+  updatedAt DateTime @updatedAt
+}
+
+
+// Atomic per-year counters prevent duplicate request numbers under concurrent submissions.
+model SequenceCounter {
+  key       String   @id
+  value     Int      @default(0)
+  updatedAt DateTime @updatedAt
+}
+
+
+model UserSession {
+  id        String   @id @default(uuid()) @db.Uuid
+  userId    String   @db.Uuid
+  tokenHash String   @unique
+  ipAddress String?
+  userAgent String?
+  expiresAt DateTime
+  revokedAt DateTime?
+  createdAt DateTime @default(now())
+  lastSeenAt DateTime @default(now())
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  @@index([userId, revokedAt])
+  @@index([expiresAt])
+}
+
+model LoginAttempt {
+  id          String   @id @default(uuid()) @db.Uuid
+  keyHash     String   @unique
+  attempts    Int      @default(0)
+  windowStart DateTime @default(now())
+  lockedUntil DateTime?
+  updatedAt   DateTime @updatedAt
+  @@index([lockedUntil])
+}
+
+
+model SlaEscalation {
+  id          String   @id @default(uuid()) @db.Uuid
+  approvalId  String   @db.Uuid
+  level       Int      @default(1)
+  notifiedAt  DateTime @default(now())
+  approval    RequestApproval @relation(fields: [approvalId], references: [id], onDelete: Cascade)
+  @@unique([approvalId, level])
+}
